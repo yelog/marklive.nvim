@@ -65,6 +65,19 @@ local function is_separator_row(cells)
   return true
 end
 
+local function parse_empty_task_marker(line)
+  local prefix, marker = line:match('^(%s*[-*+]%s+)(%[[ xX]%])%s*$')
+  if not prefix then
+    prefix, marker = line:match('^(%s*%d+[.)]%s+)(%[[ xX]%])%s*$')
+  end
+  if not marker then
+    return nil
+  end
+
+  local render_name = marker == '[ ]' and 'task_list_marker_unchecked' or 'task_list_marker_checked'
+  return #prefix, render_name
+end
+
 local function detect_alignments(table_cells, col_count)
   local alignments = {}
   for _, row in ipairs(table_cells) do
@@ -922,12 +935,16 @@ render._init_visible = function(bufnr, namespace, config, query, regex_list)
   for _, range in ipairs(visible_ranges) do
     local range_start = range[1]
     local range_end = range[2]
+    local rendered_task_markers = {}
     for id, node in query_obj:iter_captures(root, bufnr, range_start, range_end) do
       local name = query_obj.captures[id]
       local icon = type(config.render[name].icon) == "table" and config.render[name].icon[1] or
           config.render[name].icon
       local hl_group = config.render[name].hl_group or name
       local start_row, start_col, end_row, end_col = node:range()
+      if name == 'task_list_marker_unchecked' or name == 'task_list_marker_checked' then
+        rendered_task_markers[start_row .. ':' .. start_col .. ':' .. end_col] = true
+      end
       local line = vim.api.nvim_buf_get_lines(bufnr, start_row, start_row + 1, false)[1]
       local line_length = #line
       local icon_padding = config.render[name].icon_padding
@@ -984,7 +1001,7 @@ render._init_visible = function(bufnr, namespace, config, query, regex_list)
             end_col = end_col,
             conceal = icon,
             hl_group = hl_group,
-            priority = 0,
+            priority = config.render[name].priority or 0,
           })
           local after_hl = config.render[name].after_highlight
           if after_hl ~= nil and after_hl ~= false then
@@ -1016,6 +1033,63 @@ render._init_visible = function(bufnr, namespace, config, query, regex_list)
         end
       end
       ::continue_query::
+    end
+
+    -- Some Markdown parsers only emit task marker nodes when an item has text.
+    -- Keep empty task items inside list_item nodes styled consistently.
+    local list_item_query = parse_query(ts_lang, '(list_item) @list_item')
+    if list_item_query then
+      for _, node in list_item_query:iter_captures(root, bufnr, range_start, range_end) do
+        local start_row = node:range()
+        local line = vim.api.nvim_buf_get_lines(bufnr, start_row, start_row + 1, false)[1] or ''
+        local marker_col, name = parse_empty_task_marker(line)
+        local end_col = marker_col and marker_col + 3 or nil
+        local marker_key = marker_col and (start_row .. ':' .. marker_col .. ':' .. end_col) or nil
+        local render_config = name and config.render[name]
+        if render_config and not is_fenced_row(start_row) then
+          local hl_group = render_config.hl_group or name
+          if not rendered_task_markers[marker_key] then
+            local icon = type(render_config.icon) == 'table' and render_config.icon[1]
+              or render_config.icon
+              or ''
+            vim.api.nvim_buf_set_extmark(bufnr, namespace, start_row, marker_col, {
+              end_line = start_row,
+              end_col = end_col,
+              conceal = icon,
+              hl_group = hl_group,
+              priority = render_config.priority or 0,
+            })
+
+            local after_hl = render_config.after_highlight
+            if after_hl ~= nil and after_hl ~= false and end_col < #line then
+              local hl_group_to_use = after_hl
+              if type(after_hl) == 'table' then
+                local group_name = 'MarkliveAfterHighlight_' .. name
+                vim.api.nvim_set_hl(0, group_name, after_hl)
+                hl_group_to_use = group_name
+              end
+              vim.api.nvim_buf_set_extmark(bufnr, namespace, start_row, end_col, {
+                end_line = start_row,
+                end_col = #line,
+                hl_group = hl_group_to_use,
+                priority = 1,
+              })
+            end
+          end
+
+          if end_col < #line then
+            -- A listchars trail symbol beside a Nerd Font icon makes terminals
+            -- such as Kitty shrink it to one cell. Keep the rendered gap blank.
+            vim.api.nvim_buf_set_extmark(bufnr, namespace, start_row, end_col, {
+              end_line = start_row,
+              end_col = #line,
+              conceal = ' ',
+              hl_group = hl_group,
+              priority = render_config.priority or 0,
+            })
+          end
+        end
+      end
     end
   end
 

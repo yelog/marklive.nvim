@@ -115,6 +115,10 @@ require('marklive').setup({
 
 You can use the command `:MarkliveTaskToggle` to toggle the state of markdown tasks (checkboxes) under the cursor.
 
+Empty task items such as `- [ ] ` display both the list bullet and the checkbox icon, even with Tree-sitter highlighting enabled. Task marker icons use `priority = 200` by default to take precedence over Tree-sitter's link conceals.
+
+While rendered, trailing whitespace after an empty task marker is displayed as a plain space so that visible whitespace symbols do not shrink Nerd Font icons in terminals such as Kitty. The buffer text and `listchars` settings are preserved, and the whitespace symbols reappear when the line shows its source for editing.
+
 - **Cascading (hierarchy) is enabled by default**: toggling a parent task will also cascade the change to all its subtasks, and parent tasks will update their state based on their children.
 - If you want to disable cascading, set `action.task.hierarchy = false` in your config. When disabled, only the current line's task state will be toggled.
 

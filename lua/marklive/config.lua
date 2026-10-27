@@ -127,13 +127,15 @@ return {
       icon = "",
       highlight = {
         fg = "#706357",
-      }
+      },
+      priority = 200, -- Override Tree-sitter's link conceals for empty task items.
     },
     task_list_marker_checked = { -- Task list marker checked
       icon = '󰄲',
       highlight = {
         fg = "#009f4d",
       },
+      priority = 200,
       after_highlight = { fg = "#939393", strikethrough = true }
     },
     task_list_marker_indeterminate = { -- Task list marker indeterminate
