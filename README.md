@@ -148,6 +148,9 @@ If you don't want to use a Nerd Font, you can replace the icons with Unicode sym
 - 每列宽度取所有行去除左右空格后的最大显示宽度，内容与边框符号至少留 1 个空格。
 - 分隔行 `----`/`:---` 视为左对齐，`:---:` 居中，`---:` 右对齐；需要补齐时在冒号间添加 `-`，其他行用空格补齐。
 - 默认开启，可通过 `action.table.enable = false` 关闭。
+- 表格单元格中的十六进制颜色（如 `#7BC491`）会以颜色本身作为背景；已渲染的表格行不会叠加源码级正则装饰，避免双宽图标破坏表格宽度。
+- 插入、移动和删除列支持在表头、分隔行或正文行执行；插列会同步更新整张表，新列继承当前列的对齐方式。仅有表头和分隔行的表格也支持插列。
+- 插入、移动和删除行仅限正文行，避免破坏表头和分隔行。
 
 配置示例：
 ```lua
@@ -165,8 +168,8 @@ keys = {
   { "<leader>ta",  function() Marklive.table_align() end,             desc = "Align markdown table" },
   { "<leader>tir", function() Marklive.table_insert_row_below() end,  desc = "Insert row below (table body)" },
   { "<leader>tiR", function() Marklive.table_insert_row_above() end,  desc = "Insert row above (table body)" },
-  { "<leader>tic", function() Marklive.table_insert_col_right() end,  desc = "Insert column right (table body)" },
-  { "<leader>tiC", function() Marklive.table_insert_col_left() end,   desc = "Insert column left (table body)" },
+  { "<leader>tic", function() Marklive.table_insert_col_right() end,  desc = "Insert column right" },
+  { "<leader>tiC", function() Marklive.table_insert_col_left() end,   desc = "Insert column left" },
   { "<leader>tmh", function() Marklive.table_move_col_left() end,     desc = "Swap column with left" },
   { "<leader>tml", function() Marklive.table_move_col_right() end,    desc = "Swap column with right" },
   { "<leader>tmj", function() Marklive.table_move_row_down() end,     desc = "Swap row with below (table body)" },

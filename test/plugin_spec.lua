@@ -1,3 +1,4 @@
+require('marklive')
 local render = require('marklive.render')
 local action = require('marklive.action')
 
@@ -295,13 +296,14 @@ end)
 
 describe('table markdown cell styling', function()
   local function render_table(lines)
+    local bufnr = vim.api.nvim_get_current_buf()
     local namespace = vim.api.nvim_create_namespace('marklive_table_style_test')
-    vim.api.nvim_buf_clear_namespace(0, namespace, 0, -1)
-    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.api.nvim_buf_clear_namespace(bufnr, namespace, 0, -1)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
 
     render.table({
-      bufnr = 0,
+      bufnr = bufnr,
       namespace = namespace,
       config = {},
       start_row = 0,
@@ -312,7 +314,8 @@ describe('table markdown cell styling', function()
   end
 
   local function find_row_virt_text(namespace, row)
-    local extmarks = vim.api.nvim_buf_get_extmarks(0, namespace, 0, -1, { details = true })
+    local bufnr = vim.api.nvim_get_current_buf()
+    local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, namespace, 0, -1, { details = true })
     for _, extmark in ipairs(extmarks) do
       local details = extmark[4]
       if extmark[2] == row and details and details.virt_text then
@@ -369,6 +372,91 @@ describe('table markdown cell styling', function()
     end
 
     assert.are.same({ 'Content4', 'Content5' }, strike_text)
+  end)
+
+  it('renders hex colors as native table swatches', function()
+    local namespace = render_table({
+      '| Type | Color |',
+      '| ---- | ----- |',
+      '| New | #7BC491 |',
+    })
+    local details = find_row_virt_text(namespace, 2)
+
+    assert.is_not_nil(details)
+    assert.are.equal('replace', details.hl_mode)
+
+    local color_group
+    for _, chunk in ipairs(details.virt_text) do
+      if chunk[1] == '#7BC491' then
+        color_group = chunk[2]
+      end
+    end
+
+    assert.are.equal('MarkliveTableColor_7BC491', color_group)
+    local color_hl = vim.api.nvim_get_hl(0, { name = color_group, link = false })
+    assert.are.equal(0x7bc491, color_hl.bg)
+    assert.are.equal(0x000000, color_hl.fg)
+  end)
+end)
+
+describe('tag rendering', function()
+  before_each(function()
+    vim.cmd('enew!')
+  end)
+
+  it('does not conceal hex colors as tags', function()
+    local namespace = render_markdown({
+      '| Type | Color |',
+      '| ---- | ----- |',
+      '| New | #7BC491, |',
+      '',
+      'tag #7BC491,',
+      'tag #daily',
+    })
+    local found_hex_tag = false
+    local found_text_tag = false
+    local extmarks = vim.api.nvim_buf_get_extmarks(0, namespace, 0, -1, { details = true })
+
+    for _, extmark in ipairs(extmarks) do
+      local details = extmark[4]
+      if details and details.hl_group == 'markliveTag' and details.conceal == '📌' then
+        if extmark[2] == 2 then
+          found_hex_tag = true
+        elseif extmark[2] == 5 then
+          found_text_tag = true
+        end
+      end
+    end
+
+    assert.is_false(found_hex_tag)
+    assert.is_true(found_text_tag)
+  end)
+
+  it('does not apply source regex decorations to rendered table rows', function()
+    local namespace = render_markdown({
+      '| Type | Value |',
+      '| ---- | ----- |',
+      '| New | #7BC491, #daily |',
+      '',
+      'outside #daily',
+    })
+    local found_table_tag = false
+    local found_outside_tag = false
+    local extmarks = vim.api.nvim_buf_get_extmarks(0, namespace, 0, -1, { details = true })
+
+    for _, extmark in ipairs(extmarks) do
+      local details = extmark[4]
+      if details and details.hl_group == 'markliveTag' and details.conceal == '📌' then
+        if extmark[2] == 2 then
+          found_table_tag = true
+        elseif extmark[2] == 4 then
+          found_outside_tag = true
+        end
+      end
+    end
+
+    assert.is_false(found_table_tag)
+    assert.is_true(found_outside_tag)
   end)
 end)
 

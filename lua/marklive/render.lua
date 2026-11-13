@@ -149,6 +149,100 @@ local function get_table_layout(bufnr, start_row, end_row)
   return layout
 end
 
+local function normalize_hex_color_token(value)
+  if type(value) ~= 'string' then
+    return nil
+  end
+
+  local hex = value:match('^#(%x+)$')
+  if not hex then
+    return nil
+  end
+
+  if #hex == 3 or #hex == 4 then
+    local expanded = {}
+    for channel in hex:sub(1, 3):gmatch('.') do
+      table.insert(expanded, channel .. channel)
+    end
+    hex = table.concat(expanded)
+  elseif #hex == 6 or #hex == 8 then
+    hex = hex:sub(1, 6)
+  else
+    return nil
+  end
+
+  return '#' .. hex
+end
+
+local function table_hex_color_hl_group(color)
+  local key = color:sub(2):upper()
+  local red = tonumber(color:sub(2, 3), 16)
+  local green = tonumber(color:sub(4, 5), 16)
+  local blue = tonumber(color:sub(6, 7), 16)
+  local foreground = red * 30 + green * 59 + blue * 11 > 12000 and '#000000' or '#ffffff'
+  local group = 'MarkliveTableColor_' .. key
+
+  vim.api.nvim_set_hl(0, group, { fg = foreground, bg = color })
+  return group
+end
+
+local function find_hex_color_token(text, init)
+  local start_col, end_col = text:find('#%x+', init or 1)
+  if not start_col then
+    return nil
+  end
+
+  local color = normalize_hex_color_token(text:sub(start_col, end_col))
+  local previous_char = text:sub(start_col - 1, start_col - 1)
+  local next_char = text:sub(end_col + 1, end_col + 1)
+  local has_boundaries = (start_col == 1 or not previous_char:match('[%w_]'))
+    and (next_char == '' or not next_char:match('[%w_]'))
+
+  if color and has_boundaries then
+    return color, start_col, end_col
+  end
+
+  return nil, start_col, end_col
+end
+
+local function add_table_hex_color_segments(segments)
+  local result = {}
+
+  for _, segment in ipairs(segments) do
+    local text, hl_group = segment[1], segment[2]
+    if hl_group ~= nil or text == '' then
+      table.insert(result, segment)
+    else
+      local last = 1
+      local search_from = 1
+
+      while true do
+        local color, start_col, end_col = find_hex_color_token(text, search_from)
+        if not start_col then
+          break
+        end
+
+        if color then
+          if start_col > last then
+            table.insert(result, { text:sub(last, start_col - 1) })
+          end
+          table.insert(result, { text:sub(start_col, end_col), table_hex_color_hl_group(color) })
+          last = end_col + 1
+          search_from = end_col + 1
+        else
+          search_from = end_col + 1
+        end
+      end
+
+      if last <= #text then
+        table.insert(result, { text:sub(last) })
+      end
+    end
+  end
+
+  return result
+end
+
 local codeblock_language_aliases = {
   bash = 'sh',
   cplusplus = 'cpp',
@@ -1093,6 +1187,33 @@ render._init_visible = function(bufnr, namespace, config, query, regex_list)
     end
   end
 
+  local table_overlay_rows = {}
+  local function is_table_overlay_row(row)
+    if table_overlay_rows[row] ~= nil then
+      return table_overlay_rows[row]
+    end
+
+    local rendered = false
+    for _, table_range in ipairs(table_ranges_by_buf[bufnr] or {}) do
+      if row >= table_range.start_row and row < table_range.end_row then
+        local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, namespace, { row, 0 }, { row, -1 }, {
+          details = true,
+        })
+        for _, extmark in ipairs(extmarks) do
+          local details = extmark[4]
+          if details and details.virt_text and details.virt_text_pos == 'overlay' then
+            rendered = true
+            break
+          end
+        end
+        break
+      end
+    end
+
+    table_overlay_rows[row] = rendered
+    return rendered
+  end
+
   for name, regex in pairs(regex_list) do
     local icon = config.render[name].icon or ''
     for _, range in ipairs(visible_ranges) do
@@ -1104,6 +1225,17 @@ render._init_visible = function(bufnr, namespace, config, query, regex_list)
         local lnum = r_start + match.lnum
         if is_fenced_row(lnum) then
           goto continue_regex
+        end
+        if is_table_overlay_row(lnum) then
+          goto continue_regex
+        end
+        if config.render[name].skip_hex_colors then
+          local source_line = lines[match.lnum + 1] or ''
+          local matched_text = vim.trim(source_line:sub(match.start_col + 1, match.end_col + 1))
+          local color, start_col = find_hex_color_token(matched_text, 1)
+          if color and start_col == 1 then
+            goto continue_regex
+          end
         end
         if #match.groups == 0 then
           local hl_group = config.render[name].hl_group or name
@@ -1291,7 +1423,8 @@ render.table = function(rc)
     for i = 1, col_count do
       local cell = row_cells[i] or ""
       -- 对 cell 做 markdown 语法符号隐藏和分段高亮
-      local segments = conceal_markdown_cell(cell, bufnr, i, i, rc.config)
+      local segments =
+        add_table_hex_color_segments(conceal_markdown_cell(cell, bufnr, i, i, rc.config))
       -- 计算内容宽度
       local cell_width = 0
       for _, seg in ipairs(segments) do
@@ -1651,7 +1784,8 @@ local function render_table_row(rc, row_idx)
     table.insert(row, { border[10], border_hl })
     for i = 1, col_count do
       local cell = row_cells[i] or ""
-      local segments = conceal_markdown_cell(cell, bufnr, i, i, config)
+      local segments =
+        add_table_hex_color_segments(conceal_markdown_cell(cell, bufnr, i, i, config))
       local cell_width = 0
       for _, seg in ipairs(segments) do
         cell_width = cell_width + vim.fn.strdisplaywidth(seg[1])

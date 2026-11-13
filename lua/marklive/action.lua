@@ -726,7 +726,9 @@ end
 
 function M.table_insert_col_right()
   local ctx = get_table_context()
-  if not ctx or not ensure_body_row(ctx) then return end
+  if not ctx then
+    return
+  end
   if not ctx.cursor_col_idx then
     vim.notify("Cannot locate current table column", vim.log.levels.WARN)
     return
@@ -748,7 +750,9 @@ end
 
 function M.table_insert_col_left()
   local ctx = get_table_context()
-  if not ctx or not ensure_body_row(ctx) then return end
+  if not ctx then
+    return
+  end
   if not ctx.cursor_col_idx then
     vim.notify("Cannot locate current table column", vim.log.levels.WARN)
     return

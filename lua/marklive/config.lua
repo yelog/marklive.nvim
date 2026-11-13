@@ -330,6 +330,7 @@ return {
       icon = "📌",
       hl_group = "markliveTag",
       regex = " (#)[^# ]+",
+      skip_hex_colors = true,
     },
     user = {
       icon = "👤",
